@@ -1,0 +1,23 @@
+{
+  "name": "avalon-webapp",
+  "version": "1.0.0",
+  "description": "Avalon web app (Classic + Mahabharat) — server-authoritative real-time party game for 5-15 players",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node test/simulate.js",
+    "shots": "node test/shots.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1"
+  }
+}

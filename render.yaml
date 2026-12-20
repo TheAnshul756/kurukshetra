@@ -1,0 +1,16 @@
+# Render Blueprint — deploy with one click from a connected GitHub repo,
+# or via the Render dashboard "New + → Blueprint".
+services:
+  - type: web
+    name: avalon
+    runtime: node
+    plan: free
+    # --omit=dev keeps the Playwright screenshot tooling out of production.
+    buildCommand: npm install --omit=dev
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
