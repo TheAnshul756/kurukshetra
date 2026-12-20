@@ -192,10 +192,12 @@ function screenLanding() {
   return h('div', { class: 'fade-in' }, [
     h('div', { class: 'brand' }, [
       h('div', { class: 'crest' }, S.pendingMode === 'classic' ? '🜲' : '🪔'),
-      h('h1', {}, S.pendingMode === 'classic' ? 'Avalon' : 'Mahabharat'),
-      h('div', { class: 'tag' }, 'Hidden roles · 5–15 players · one device each'),
+      h('h1', {}, 'Kurukshetra'),
+      h('div', { class: 'tag' }, 'An Avalon-inspired game of hidden loyalty & betrayal'),
+      h('div', { class: 'tag', style: 'font-size:.82rem;color:var(--faint)' }, '5–15 players · one device each'),
     ]),
     h('div', { class: 'panel stack' }, [
+      h('div', { class: 'faint', style: 'text-align:center;margin-bottom:-4px' }, 'Choose a theme'),
       h('div', { class: 'mode-toggle' }, [
         modeBtn('classic', 'Classic', 'Merlin · Assassin'),
         modeBtn('mahabharat', 'Mahabharat', 'Krishna · Duryodhan'),
@@ -350,7 +352,10 @@ function viewLobby(st) {
 
   return h('div', { class: 'fade-in stack' }, [
     h('div', { class: 'topnav' }, [
-      h('div', { class: 'rc', style:'font-family:var(--font-display);color:var(--gold);letter-spacing:3px' }, (st.mode === 'classic' ? 'Avalon' : 'Mahabharat')),
+      h('div', { style: 'display:flex;align-items:center;gap:8px' }, [
+        h('div', { class: 'rc', style:'font-family:var(--font-display);color:var(--gold);letter-spacing:2px' }, 'Kurukshetra'),
+        h('span', { class: 'mode-badge' }, st.mode === 'classic' ? 'Classic' : 'Mahabharat'),
+      ]),
       h('button', { class: 'link-btn', onclick: () => { S.screen = 'howto'; render(); } }, 'How to play'),
     ]),
 

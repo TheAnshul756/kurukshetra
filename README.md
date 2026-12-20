@@ -1,8 +1,9 @@
-# Avalon — Classic + Mahabharat
+# Kurukshetra — an Avalon-inspired game
 
 A real-time, browser-based social deduction game for **5–15 players**, each on
-their own phone or laptop. No installs, no accounts. Discussion happens in
-person or on a call; the app handles secret roles, teams, votes and scoring.
+their own phone or laptop. Inspired by **The Resistance: Avalon**. No installs,
+no accounts. Discussion happens in person or on a call; the app handles secret
+roles, teams, votes and scoring.
 
 Two interchangeable modes — **Classic** (Merlin/Assassin) and **Mahabharat**
 (Krishna/Duryodhan) — share identical rules; only names, text and theme change.

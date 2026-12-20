@@ -1,7 +1,7 @@
 {
-  "name": "avalon-webapp",
+  "name": "kurukshetra",
   "version": "1.0.0",
-  "description": "Avalon web app (Classic + Mahabharat) — server-authoritative real-time party game for 5-15 players",
+  "description": "Kurukshetra — an Avalon-inspired real-time social deduction game (Classic + Mahabharat) for 5-15 players",
   "type": "module",
   "main": "server.js",
   "scripts": {

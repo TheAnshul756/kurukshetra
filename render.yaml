@@ -2,7 +2,7 @@
 # or via the Render dashboard "New + → Blueprint".
 services:
   - type: web
-    name: avalon
+    name: kurukshetra
     runtime: node
     plan: free
     # --omit=dev keeps the Playwright screenshot tooling out of production.
