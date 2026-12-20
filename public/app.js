@@ -86,7 +86,11 @@ const S = {
   roleRevealed: false,
   reconnectTimer: null,
 };
-const SAVE_KEY = 'avalon.session';
+// Per-browser session (default). A `?seat=<id>` URL param namespaces the key so
+// several tabs in ONE browser act as distinct players — used only for testing;
+// real players never pass it, so default behaviour is unchanged.
+const _seat = new URLSearchParams(location.search).get('seat');
+const SAVE_KEY = 'avalon.session' + (_seat ? '.' + _seat : '');
 
 // ---------------------------------------------------------------------------
 // Utilities
@@ -160,6 +164,10 @@ function onMessage(m) {
       // Clear team pick when leaving team building.
       if (m.state.phase !== 'teamBuilding') S.teamPick = new Set();
       break;
+    case 'left':
+      localStorage.removeItem(SAVE_KEY);
+      S.session = null; S.state = null; S.screen = 'landing';
+      break;
     case 'error':
       toast(m.message, true);
       if (m.fatal) {
@@ -168,6 +176,16 @@ function onMessage(m) {
       }
       break;
   }
+  render();
+}
+
+// Leave the current room. Clears local session immediately so the UI responds
+// even if the socket is slow; the server also removes/marks the seat.
+function leaveRoom(confirmMsg) {
+  if (confirmMsg && !confirm(confirmMsg)) return;
+  send('leave');
+  localStorage.removeItem(SAVE_KEY);
+  S.session = null; S.state = null; S.screen = 'landing';
   render();
 }
 
@@ -189,6 +207,42 @@ function screenLanding() {
   const nameVal = () => document.getElementById('name').value.trim();
   const remember = () => localStorage.setItem('avalon.name', nameVal());
 
+  const doCreate = () => {
+    if (!nameVal()) return toast('Enter your name', true);
+    remember();
+    send('createRoom', { name: nameVal(), mode: S.pendingMode });
+  };
+  const doJoin = () => {
+    if (!nameVal()) return toast('Enter your name', true);
+    const code = document.getElementById('code').value.trim().toUpperCase();
+    if (code.length !== 4) return toast('Room codes are 4 letters', true);
+    remember();
+    send('joinRoom', { name: nameVal(), code });
+  };
+
+  // When arriving via a shared link (?room=CODE), lead with JOIN so nobody
+  // accidentally spins up their own separate room.
+  const joinFirst = !!urlRoom;
+
+  const createBlock = [
+    h('button', { class: joinFirst ? 'btn secondary' : 'btn', onclick: doCreate }, 'Create a new room'),
+  ];
+  let joinBlock;
+  if (joinFirst) {
+    codeInput.style.display = 'none'; // code is known from the link; keep it for its value
+    joinBlock = [
+      h('div', { class: 'banner info', style: 'text-align:center' }, `Joining room ${urlRoom.toUpperCase()}`),
+      codeInput,
+      h('button', { class: 'btn', onclick: doJoin }, `Join room ${urlRoom.toUpperCase()}`),
+    ];
+  } else {
+    joinBlock = [
+      h('label', { class: 'field' }, 'Room code'),
+      codeInput,
+      h('button', { class: 'btn secondary', onclick: doJoin }, 'Join room'),
+    ];
+  }
+
   return h('div', { class: 'fade-in' }, [
     h('div', { class: 'brand' }, [
       h('div', { class: 'crest' }, S.pendingMode === 'classic' ? '🜲' : '🪔'),
@@ -204,25 +258,9 @@ function screenLanding() {
       ]),
       h('label', { class: 'field' }, 'Name'),
       nameInput,
-      h('button', {
-        class: 'btn', onclick: () => {
-          if (!nameVal()) return toast('Enter your name', true);
-          remember();
-          send('createRoom', { name: nameVal(), mode: S.pendingMode });
-        },
-      }, 'Create a room'),
-      h('div', { class: 'divider' }, 'or join one'),
-      h('label', { class: 'field' }, 'Room code'),
-      codeInput,
-      h('button', {
-        class: 'btn secondary', onclick: () => {
-          if (!nameVal()) return toast('Enter your name', true);
-          const code = document.getElementById('code').value.trim().toUpperCase();
-          if (code.length !== 4) return toast('Room codes are 4 letters', true);
-          remember();
-          send('joinRoom', { name: nameVal(), code });
-        },
-      }, 'Join room'),
+      ...(joinFirst
+        ? [...joinBlock, h('div', { class: 'divider' }, 'or'), ...createBlock]
+        : [...createBlock, h('div', { class: 'divider' }, 'or join one'), ...joinBlock]),
     ]),
     h('div', { class: 'center', style: 'margin-top:16px' }, [
       h('button', { class: 'link-btn', onclick: () => { S.screen = 'howto'; render(); } }, 'How to play'),
@@ -356,7 +394,10 @@ function viewLobby(st) {
         h('div', { class: 'rc', style:'font-family:var(--font-display);color:var(--gold);letter-spacing:2px' }, 'Kurukshetra'),
         h('span', { class: 'mode-badge' }, st.mode === 'classic' ? 'Classic' : 'Mahabharat'),
       ]),
-      h('button', { class: 'link-btn', onclick: () => { S.screen = 'howto'; render(); } }, 'How to play'),
+      h('div', { style: 'display:flex;align-items:center;gap:8px' }, [
+        h('button', { class: 'link-btn', style: 'padding:2px 4px', onclick: () => { S.screen = 'howto'; render(); } }, 'Rules'),
+        h('button', { class: 'link-btn', style: 'padding:2px 4px;color:var(--muted)', onclick: () => leaveRoom() }, 'Leave'),
+      ]),
     ]),
 
     h('div', { class: 'panel stack' }, [
@@ -489,9 +530,10 @@ function viewPlay(st) {
 function hudTop(st) {
   return h('div', { class: 'topbar' }, [
     h('div', { class: 'rc' }, st.code),
-    h('div', { style: 'display:flex;gap:8px;align-items:center' }, [
+    h('div', { style: 'display:flex;gap:6px;align-items:center' }, [
       h('span', { class: 'mode-badge' }, st.mode === 'classic' ? 'Classic' : 'Mahabharat'),
       h('button', { class: 'link-btn', style:'padding:2px 6px', onclick: () => { S.screen = 'howto'; render(); } }, 'Rules'),
+      h('button', { class: 'link-btn', style:'padding:2px 6px;color:var(--muted)', onclick: () => leaveRoom('Leave the game? Your seat stays until the game ends, but you won\'t be able to act.') }, 'Leave'),
     ]),
   ]);
 }
@@ -789,8 +831,14 @@ function viewGameOver(st) {
     h('div', { class: 'panel stack' }, [h('h3', {}, 'All roles revealed'), h('div', { class: 'reveal-list' }, rows)]),
     voteHistory(st),
     st.you.isHost
-      ? h('div', { class: 'sticky-actions' }, [h('button', { class: 'btn', onclick: () => send('rematch') }, 'Play again (same players)')])
-      : h('div', { class: 'waiting' }, [h('span', { class: 'dotpulse' }, [h('i'), h('i'), h('i')]), 'Waiting for host to start a rematch…']),
+      ? h('div', { class: 'sticky-actions stack' }, [
+          h('button', { class: 'btn', onclick: () => send('rematch') }, 'Play again (same players)'),
+          h('button', { class: 'btn ghost', onclick: () => leaveRoom() }, 'Leave room'),
+        ])
+      : h('div', { class: 'stack' }, [
+          h('div', { class: 'waiting' }, [h('span', { class: 'dotpulse' }, [h('i'), h('i'), h('i')]), 'Waiting for host to start a rematch…']),
+          h('button', { class: 'btn ghost', onclick: () => leaveRoom() }, 'Leave room'),
+        ]),
   ]);
 }
 

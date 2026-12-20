@@ -87,7 +87,7 @@ function shuffle(arr) {
   return a;
 }
 
-function makeCode() {
+export function makeCode() {
   // Unambiguous characters only.
   const chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
   let s = '';

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { WebSocketServer } from 'ws';
-import { GameRoom } from './game.js';
+import { GameRoom, makeCode } from './game.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 3000;
@@ -25,6 +25,27 @@ const rooms = new Map();
 const sockets = new Map();
 /** roomCode -> pending reveal timer */
 const timers = new Map();
+/** playerId -> the player's CURRENT live socket (newest wins; guards reconnect races) */
+const liveSocket = new Map();
+/** playerId -> lobby prune timer (grace period before an offline lobby seat is dropped) */
+const pruneTimers = new Map();
+
+const LOBBY_PRUNE_MS = 60 * 1000;
+
+// Make sure a connected player holds the host role; migrate if the host drops.
+function ensureHost(room) {
+  if (room.players.some((p) => p.isHost && p.connected)) return;
+  const next = room.players.find((p) => p.connected) || room.players[0];
+  if (next) { room.players.forEach((p) => { p.isHost = false; }); next.isHost = true; }
+}
+
+function clearPrune(playerId) {
+  const t = pruneTimers.get(playerId);
+  if (t) { clearTimeout(t); pruneTimers.delete(playerId); }
+}
+
+// Fully detach a player from live tracking (used on explicit leave / prune).
+function forget(playerId) { liveSocket.delete(playerId); clearPrune(playerId); }
 
 function send(ws, type, payload = {}) {
   if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type, ...payload }));
@@ -70,11 +91,11 @@ function cleanupRoom(room) {
 const handlers = {
   createRoom(ws, msg) {
     const room = new GameRoom();
+    while (rooms.has(room.code)) room.code = makeCode(); // guarantee a unique code
     if (msg.mode) room.setMode(msg.mode);
     const player = room.addPlayer(msg.name || 'Host');
     rooms.set(room.code, room);
-    sockets.set(ws, { roomCode: room.code, playerId: player.id });
-    send(ws, 'joined', { roomCode: room.code, playerId: player.id, token: player.token });
+    bindSocket(ws, room, player);
     broadcast(room);
   },
 
@@ -84,8 +105,8 @@ const handlers = {
     if (room.phase !== 'lobby') return send(ws, 'error', { message: 'That game has already started.' });
     if (room.players.length >= room.maxPlayers) return send(ws, 'error', { message: 'Room is full (15 players).' });
     const player = room.addPlayer(msg.name || 'Player');
-    sockets.set(ws, { roomCode: room.code, playerId: player.id });
-    send(ws, 'joined', { roomCode: room.code, playerId: player.id, token: player.token });
+    ensureHost(room);
+    bindSocket(ws, room, player);
     broadcast(room);
   },
 
@@ -97,11 +118,19 @@ const handlers = {
       return send(ws, 'error', { message: 'Could not restore your seat.', fatal: true });
     }
     player.connected = true;
-    sockets.set(ws, { roomCode: room.code, playerId: player.id });
-    send(ws, 'joined', { roomCode: room.code, playerId: player.id, token: player.token });
+    clearPrune(player.id);
+    ensureHost(room);
+    bindSocket(ws, room, player);
     broadcast(room);
   },
 };
+
+// Attach a socket to a player, making it that player's current live socket.
+function bindSocket(ws, room, player) {
+  sockets.set(ws, { roomCode: room.code, playerId: player.id });
+  liveSocket.set(player.id, ws);
+  send(ws, 'joined', { roomCode: room.code, playerId: player.id, token: player.token });
+}
 
 // Actions that require an established session (room + player).
 const sessionHandlers = {
@@ -139,6 +168,18 @@ const sessionHandlers = {
     if (!r.ok && r.error) send(ws, 'error', { message: r.error });
   },
   rematch: (room, p) => { if (p.isHost) room.rematch(); },
+  leave: (room, p, _msg, ws) => {
+    forget(p.id);
+    sockets.delete(ws);
+    // In lobby or after the game, drop the seat entirely. Mid-game, keep the
+    // seat (so team sizes / leader order stay valid) but mark them gone.
+    if (room.phase === 'lobby' || room.phase === 'gameOver') room.removePlayer(p.id);
+    else p.connected = false;
+    ensureHost(room);
+    send(ws, 'left');
+    broadcast(room);
+    cleanupRoom(room);
+  },
 };
 
 // Heartbeat: hosting proxies (Railway, Render, etc.) close idle WebSockets,
@@ -179,16 +220,39 @@ wss.on('connection', (ws) => {
     const info = sockets.get(ws);
     sockets.delete(ws);
     if (!info) return;
+
+    // If the player already reconnected on a newer socket (e.g. a refresh),
+    // this stale close must NOT touch them. This guards the reconnect race that
+    // otherwise drops a refreshing player from everyone else's view.
+    if (liveSocket.get(info.playerId) !== ws) return;
+    liveSocket.delete(info.playerId);
+
     const room = rooms.get(info.roomCode);
     if (!room) return;
     const player = room.player(info.playerId);
-    if (player) {
-      player.connected = false;
-      // In the lobby, a disconnect removes the seat (they haven't committed yet).
-      if (room.phase === 'lobby') room.removePlayer(player.id);
-      broadcast(room);
-      cleanupRoom(room);
+    if (!player) return;
+
+    player.connected = false;
+    ensureHost(room);
+    broadcast(room);
+
+    if (room.phase === 'lobby') {
+      // Hold the seat briefly so a refresh reconnects into it; drop it if they
+      // don't come back.
+      clearPrune(player.id);
+      pruneTimers.set(player.id, setTimeout(() => {
+        pruneTimers.delete(player.id);
+        const r = rooms.get(info.roomCode);
+        if (!r) return;
+        const p = r.player(info.playerId);
+        if (!p || p.connected) return; // came back
+        r.removePlayer(info.playerId);
+        ensureHost(r);
+        broadcast(r);
+        cleanupRoom(r);
+      }, LOBBY_PRUNE_MS));
     }
+    cleanupRoom(room);
   });
 });
 

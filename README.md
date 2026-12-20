@@ -34,8 +34,26 @@ Set a different port with `PORT=8080 npm start`.
 
 ```bash
 npm test          # 133 headless engine checks (rules, roles, win conditions…)
-npm run shots     # drives a real 5-player game and saves screenshots (needs Chrome)
+npm run test:e2e  # 45 real multi-browser scenarios (join, refresh, leave,
+                  #   host migration, reconnect, full game) — needs Chrome
+npm run shots     # drives a real 5-player game and saves screenshots
 ```
+
+### Testing by yourself, one device
+
+Normally one browser = one player. To run several players in one browser for
+testing, add a **`?seat=`** label to the URL — each distinct value is its own
+player, each with independent session storage:
+
+```
+http://localhost:3000/?seat=1   ← player 1
+http://localhost:3000/?seat=2   ← player 2   (open in another tab/window)
+http://localhost:3000/?seat=3   …
+```
+
+Create the room in `?seat=1`, copy the code, and join from the other seats. This
+flag only changes which storage key a tab uses; real players never pass it, so
+normal play is unaffected.
 
 ## How a game flows
 
